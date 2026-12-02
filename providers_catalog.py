@@ -117,6 +117,34 @@ PROVIDER_SPECS: Tuple[ProviderSpec, ...] = (
         models_url="https://ollama.com/v1/models",
         env_vars=("OLLAMA_API_KEY",),
     ),
+    ProviderSpec(
+        name="mistral",
+        display_name="Mistral AI",
+        chat_url="https://api.mistral.ai/v1/chat/completions",
+        models_url="https://api.mistral.ai/v1/models",
+        env_vars=("MISTRAL_API_KEY",),
+    ),
+    ProviderSpec(
+        name="cohere",
+        display_name="Cohere",
+        chat_url="https://api.cohere.ai/compatibility/v1/chat/completions",
+        models_url="https://api.cohere.com/v2/models",
+        env_vars=("COHERE_API_KEY",),
+    ),
+    ProviderSpec(
+        name="github-models",
+        display_name="GitHub Models",
+        chat_url="https://models.github.ai/inference/chat/completions",
+        models_url="https://models.github.ai/catalog/models",
+        env_vars=("GITHUB_TOKEN",),
+    ),
+    ProviderSpec(
+        name="cloudflare",
+        display_name="Cloudflare Workers AI",
+        chat_url="https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions",
+        models_url="https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/models/search?task=Text+Generation&per_page=100",
+        env_vars=("CLOUDFLARE_API_TOKEN",),
+    ),
 )
 
 PROVIDER_MAP: Dict[str, ProviderSpec] = {p.name: p for p in PROVIDER_SPECS}
@@ -320,18 +348,48 @@ def _parse_ollama_local(payload: Dict[str, Any]) -> List[FreeModelEntry]:
     return entries
 
 
-def _parse_openai_compat_models(provider_name: str, payload: Dict[str, Any]) -> List[FreeModelEntry]:
+def _parse_cloudflare_models(payload: Dict[str, Any]) -> List[FreeModelEntry]:
     entries: List[FreeModelEntry] = []
-    raw_list = payload.get("data") if isinstance(payload, dict) else payload
+    for item in payload.get("result") or []:
+        if not isinstance(item, dict):
+            continue
+        mid = str(item.get("name") or "").strip()
+        if not mid or _is_non_chat_model(mid):
+            continue
+        low = mid.lower()
+        entries.append(
+            FreeModelEntry(
+                provider="cloudflare",
+                model_id=mid,
+                display_name=mid,
+                context_length=32768 if "llama-3" in low or "qwen" in low else 8192,
+                supports_vision=("vision" in low or "llava" in low or "llama-3.2-11b" in low),
+                supports_tools=any(k in low for k in ("llama-3.3", "llama-3.1", "llama-4", "qwen", "hermes", "mistral")),
+                supports_reasoning=any(k in low for k in ("r1", "qwq", "qwen3", "reasoning")),
+            )
+        )
+    return entries
+
+
+def _parse_openai_compat_models(provider_name: str, payload: Any) -> List[FreeModelEntry]:
+    entries: List[FreeModelEntry] = []
+    if isinstance(payload, dict):
+        raw_list = payload.get("data") or payload.get("models") or []
+    else:
+        raw_list = payload
     if not isinstance(raw_list, list):
         return entries
 
     for item in raw_list:
         if not isinstance(item, dict):
             continue
-        mid = str(item.get("id") or "").strip()
+        mid = str(item.get("id") or item.get("name") or "").strip()
         if not mid or _is_non_chat_model(mid):
             continue
+        if provider_name == "cohere":
+            endpoints = item.get("endpoints") or []
+            if endpoints and "chat" not in endpoints:
+                continue
         # If OpenCode Zen or another provider includes explicit pricing, prefer free only
         pricing = item.get("pricing")
         if isinstance(pricing, dict) and pricing:
@@ -382,6 +440,16 @@ def fetch_provider_free_models(spec: ProviderSpec) -> Dict[str, Any]:
     models_url = spec.models_url
     if spec.name == "ollama-local":
         _, models_url = _resolve_ollama_local_urls()
+    elif spec.name == "cloudflare":
+        cf_account = resolve_secret(("CLOUDFLARE_ACCOUNT_ID",))
+        if not cf_account:
+            return {
+                "provider": spec.name,
+                "status": "unconfigured",
+                "models": [],
+                "error": "Missing CLOUDFLARE_ACCOUNT_ID",
+            }
+        models_url = models_url.replace("{account_id}", cf_account)
 
     headers: Dict[str, str] = {"Accept": "application/json", "User-Agent": "hermes-free-model-router/0.1"}
     if spec.auth_mode == "gemini_query" and api_key:
@@ -399,6 +467,8 @@ def fetch_provider_free_models(spec: ProviderSpec) -> Dict[str, Any]:
             models = _parse_gemini_models(payload)
         elif spec.name == "ollama-local":
             models = _parse_ollama_local(payload)
+        elif spec.name == "cloudflare":
+            models = _parse_cloudflare_models(payload)
         else:
             models = _parse_openai_compat_models(spec.name, payload)
 

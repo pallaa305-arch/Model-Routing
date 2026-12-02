@@ -245,6 +245,11 @@ def _call_chat_completion(
     chat_url = spec.chat_url
     if provider == "ollama-local":
         chat_url, _ = _resolve_ollama_local_urls()
+    elif provider == "cloudflare":
+        cf_account = resolve_secret(("CLOUDFLARE_ACCOUNT_ID",))
+        if not cf_account:
+            raise RuntimeError("Missing CLOUDFLARE_ACCOUNT_ID for Cloudflare Workers AI")
+        chat_url = chat_url.replace("{account_id}", cf_account)
 
     headers: Dict[str, str] = {
         "Content-Type": "application/json",
