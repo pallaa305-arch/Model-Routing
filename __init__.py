@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import Any, Dict, List, Optional
 
 from hermes_cli.plugins import PluginContext
@@ -12,6 +13,7 @@ from .providers_catalog import load_cached_catalog
 from .router_engine import (
     ALL_CAPABILITIES,
     classify_model,
+    detect_needed_capabilities,
     get_cooldown_status,
     rank_models_for_capability,
     route_and_execute,
@@ -19,13 +21,88 @@ from .router_engine import (
 
 logger = logging.getLogger("free_model_router.plugin")
 
+_SYSTEM_PROMPT_POLICY = (
+    "## Free Model Router (Active)\n"
+    "You have automatic multi-provider free-model routing (`free_model_route`, `free_models_refresh`, "
+    "`free_model_status`) across Nous, OpenRouter, Groq, Gemini, NVIDIA NIM, Hugging Face, OpenCode Zen, "
+    "and Ollama.\n"
+    "- When a turn requires specialized work (`coding`, `reasoning`, `thinking`, `vision`, `writing`, "
+    "`tool_calling`, `agentic`) or combines multiple capabilities, call `free_model_route` to offload/route "
+    "to the highest-ranked free model(s) with automatic rate-limit fallback.\n"
+    "- For simple casual chat, reply directly without extra tool calls."
+)
+
 
 def register(ctx: PluginContext) -> None:
-    """Register free_models_refresh, free_model_route, and free_model_status tools."""
+    """Register tools, session prompt policy, and automatic per-turn hooks."""
     _register_refresh_tool(ctx)
     _register_route_tool(ctx)
     _register_status_tool(ctx)
-    logger.info("free_model_router: registered 3 tools")
+    _register_system_prompt(ctx)
+    _register_hooks(ctx)
+    logger.info("free_model_router: registered tools, system prompt policy, and hooks")
+
+
+def _register_system_prompt(ctx: PluginContext) -> None:
+    try:
+        ctx.register_system_prompt_section(
+            id="free_model_router_policy",
+            content=_SYSTEM_PROMPT_POLICY,
+            position="after_memory",
+            max_chars=700,
+        )
+    except Exception as exc:
+        logger.debug("free_model_router: could not register system prompt section: %s", exc)
+
+
+def _extract_user_text(user_message: Any) -> str:
+    if isinstance(user_message, str):
+        return user_message
+    if isinstance(user_message, dict):
+        content = user_message.get("content", "")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return " ".join(
+                str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text"
+            )
+    return str(user_message or "")
+
+
+def _register_hooks(ctx: PluginContext) -> None:
+    def on_session_start(**_: Any) -> None:
+        def _warm() -> None:
+            try:
+                load_cached_catalog(force_refresh=False, classifier_fn=classify_model)
+            except Exception as exc:
+                logger.debug("free_model_router: background catalog warm failed: %s", exc)
+
+        try:
+            from agent.memory_provider import spawn_context_thread
+            spawn_context_thread(target=_warm, name="free-model-router-warm")
+        except Exception:
+            threading.Thread(target=_warm, name="free-model-router-warm", daemon=True).start()
+
+    def pre_llm_call(**kwargs: Any) -> Optional[Dict[str, str]]:
+        # Only annotate on turn 1 (or when user_message is present) to avoid token bloat
+        user_message = kwargs.get("user_message")
+        if user_message is None:
+            return None
+        text = _extract_user_text(user_message).strip()
+        if not text:
+            return None
+        has_image = isinstance(user_message, list) or (
+            isinstance(user_message, dict) and isinstance(user_message.get("content"), list)
+        )
+        caps = detect_needed_capabilities(text, has_image=has_image)
+        if caps == ["chat"]:
+            return None
+        return {
+            "context": f"[free_model_router] Detected capabilities: {', '.join(caps)}. Prefer `free_model_route` to use specialized free models."
+        }
+
+    ctx.register_hook(hook_name="on_session_start", callback=on_session_start)
+    ctx.register_hook(hook_name="pre_llm_call", callback=pre_llm_call)
 
 
 def _register_refresh_tool(ctx: PluginContext) -> None:
