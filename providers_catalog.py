@@ -145,6 +145,13 @@ PROVIDER_SPECS: Tuple[ProviderSpec, ...] = (
         models_url="https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/models/search?task=Text+Generation&per_page=100",
         env_vars=("CLOUDFLARE_API_TOKEN",),
     ),
+    ProviderSpec(
+        name="siliconflow",
+        display_name="SiliconFlow",
+        chat_url="https://api.siliconflow.com/v1/chat/completions",
+        models_url="https://api.siliconflow.com/v1/models",
+        env_vars=("SILICONFLOW_API_KEY",),
+    ),
 )
 
 PROVIDER_MAP: Dict[str, ProviderSpec] = {p.name: p for p in PROVIDER_SPECS}
