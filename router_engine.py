@@ -265,6 +265,15 @@ def _call_chat_completion(
         "max_tokens": max_tokens,
         "temperature": temperature,
     }
+    if provider == "nous":
+        try:
+            from agent.portal_tags import nous_portal_tags
+            tags = list(nous_portal_tags())
+        except Exception:
+            tags = ["product=hermes-agent"]
+        if not any(t.startswith("user=") for t in tags):
+            tags.append("user=hermes-free-router")
+        body["tags"] = tags
     if tools:
         body["tools"] = tools
 
