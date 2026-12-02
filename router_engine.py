@@ -281,7 +281,7 @@ def _execute_with_fallback(
     tools: Optional[List[Dict[str, Any]]] = None,
     max_tokens: int = 2048,
     temperature: float = 0.3,
-    max_attempts: int = 5,
+    max_attempts: int = 8,
 ) -> Dict[str, Any]:
     """Try ranked free models for a capability, falling back across providers on 429/errors."""
     ranked = rank_models_for_capability(catalog, capability)
@@ -315,10 +315,13 @@ def _execute_with_fallback(
                 temperature=temperature,
             )
             latency_ms = round((time.monotonic() - t0) * 1000, 1)
-            choice = (resp.get("choices") or [{}])[0]
+            choices = resp.get("choices") or []
+            choice = choices[0] if choices and isinstance(choices[0], dict) else {}
             msg = choice.get("message") or {}
-            content = msg.get("content") or ""
+            content = msg.get("content") or msg.get("reasoning_content") or ""
             tool_calls = msg.get("tool_calls")
+            if not content and not tool_calls:
+                raise RuntimeError("Empty response content from provider")
             usage = resp.get("usage") or {}
             return {
                 "capability": capability,
@@ -336,7 +339,9 @@ def _execute_with_fallback(
                 err_body = exc.read().decode("utf-8", errors="replace")[:200]
             except Exception:
                 pass
-            if exc.code in (429, 502, 503, 504):
+            if exc.code in (401, 402, 403):
+                _mark_cooldown(candidate.provider, candidate.model_id, seconds=3600.0)
+            elif exc.code in (429, 502, 503, 504):
                 _mark_cooldown(candidate.provider, candidate.model_id)
             errors.append(f"{candidate.provider}/{candidate.model_id}: HTTP {exc.code} {err_body}")
         except Exception as exc:
