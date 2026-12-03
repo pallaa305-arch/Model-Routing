@@ -24,8 +24,8 @@ logger = logging.getLogger("free_model_router.plugin")
 _SYSTEM_PROMPT_POLICY = (
     "## Free Model Router (Active)\n"
     "You have automatic multi-provider free-model routing (`free_model_route`, `free_models_refresh`, "
-    "`free_model_status`) across Nous, OpenRouter, Groq, Gemini, NVIDIA NIM, Hugging Face, OpenCode Zen, "
-    "and Ollama.\n"
+    "`free_model_status`) across Nous Research, Gemini, Groq, NVIDIA NIM, Cohere, Cloudflare Workers AI, "
+    "OpenRouter, OpenCode Zen, Ollama (local & cloud), Hugging Face, Mistral, SiliconFlow, and GitHub Models.\n"
     "- When a turn requires specialized work (`coding`, `reasoning`, `thinking`, `vision`, `writing`, "
     "`tool_calling`, `agentic`) or combines multiple capabilities, call `free_model_route` to offload/route "
     "to the highest-ranked free model(s) with automatic rate-limit fallback.\n"
@@ -132,7 +132,8 @@ def _register_refresh_tool(ctx: PluginContext) -> None:
         toolset="free_model_router",
         description=(
             "Discover and cache all currently available free-tier AI models across configured providers "
-            "(Nous Research, OpenRouter, Groq, Gemini, NVIDIA NIM, Hugging Face, OpenCode Zen, Ollama local/cloud) "
+            "(Nous Research, Gemini, Groq, NVIDIA NIM, Cohere, Cloudflare Workers AI, OpenRouter, OpenCode Zen, "
+            "Ollama local/cloud, Hugging Face, Mistral, SiliconFlow, GitHub Models) "
             "and rank them by capability (coding, reasoning, thinking, tool_calling, agentic, vision, writing, chat)."
         ),
         schema={

@@ -2,8 +2,9 @@ name: free_model_router
 version: 0.1.0
 description: |
   Multi-provider Free Model Discovery, Capability Classifier & Smart Router for Hermes.
-  Discovers free-tier models across Nous Research, OpenRouter, Groq, Gemini, NVIDIA,
-  Hugging Face, OpenCode, and Ollama (local & cloud), categorizes them by capability
+  Discovers free-tier models across Nous Research, Gemini, Groq, NVIDIA NIM, Cohere,
+  Cloudflare Workers AI, OpenRouter, OpenCode Zen, Ollama (local & cloud), Hugging Face,
+  Mistral AI, SiliconFlow, and GitHub Models, categorizes them by capability
   (coding, reasoning, thinking, tool_calling, agentic, vision, writing, chat), and
   automatically routes single or multi-stage tasks with rate-limit fallback.
 author: Hermes Custom Plugin
